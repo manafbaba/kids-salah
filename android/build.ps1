@@ -1,8 +1,8 @@
 ﻿# Builds salati.apk from ..\index.html with the Android SDK tools (no Gradle needed),
-# and latest.json beside it: put both at -UpdateUrl's folder so installed apps update themselves.
+# and latest.json beside it, both also copied to ..\download (the folder -UpdateUrl points at: commit and push it).
 param(
   # where the app looks for updates; built into the app. Empty = no self-update.
-  [string]$UpdateUrl = 'https://github.com/manafbaba/kids-salah/releases/latest/download/latest.json'
+  [string]$UpdateUrl = 'https://raw.githubusercontent.com/manafbaba/kids-salah/main/download/latest.json'
 )
 $ErrorActionPreference = 'Stop'
 $root  = $PSScriptRoot
@@ -18,7 +18,7 @@ New-Item -ItemType Directory -Force "$out\assets","$out\classes","$out\dex","$ou
 Copy-Item "$root\..\index.html" "$out\assets\index.html"
 [IO.File]::WriteAllText("$out\assets\update-url.txt", $UpdateUrl)
 # voice files (wudu-0.mp3 or .wav …) from ..\voice, if any
-$mp3 = Get-ChildItem "$root\..\voice" -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in ".mp3",".wav" }
+$mp3 = Get-ChildItem "$root\..\voice" -ErrorAction SilentlyContinue | Where-Object { $_.Extension -in ".mp3",".wav" -and $_.BaseName -notlike 'my voice*' }  # not the family's sample
 if ($mp3) { New-Item -ItemType Directory -Force "$out\extra\assets\voice" | Out-Null; $mp3 | Copy-Item -Destination "$out\extra\assets\voice" }
 Write-Host "Voice files bundled: $(@($mp3).Count)"
 
@@ -66,4 +66,6 @@ $ns = 'http://schemas.android.com/apk/res/android'
 $code = [int]$m.manifest.GetAttribute('versionCode', $ns)
 $name = $m.manifest.GetAttribute('versionName', $ns)
 [IO.File]::WriteAllText("$root\latest.json", "{`"versionCode`":$code,`"versionName`":`"$name`",`"url`":`"salati.apk`"}`n")
+New-Item -ItemType Directory -Force "$root\..\download" | Out-Null
+Copy-Item "$root\salati.apk","$root\latest.json" "$root\..\download" -Force
 Write-Host "Built $root\salati.apk (version $name, code $code) and latest.json; updates from: $UpdateUrl"

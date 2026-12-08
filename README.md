@@ -9,8 +9,10 @@ powershell -ExecutionPolicy Bypass -File android\build.ps1
 ```
 
 No Gradle: it uses the Android SDK's build tools (36.0.0, platform 34) and Android Studio's Java. It writes
-`android\salati.apk` and `android\latest.json`. Every `.mp3`/`.wav` in `voice\` goes into the app, including the
-sample `my voice.mp3`, so remove that one first if the app will be shared.
+`android\salati.apk` and `android\latest.json`, and copies both to `download\`. Every `.mp3`/`.wav` in `voice\` goes
+into the app except the family's sample `my voice.*` (kept out of git too).
+
+Install it on a new phone from https://raw.githubusercontent.com/manafbaba/kids-salah/main/download/salati.apk
 
 The app is signed with `android\salati.keystore`. Keep a copy of it and never commit it: updates signed with another key
 don't install over the old app.
@@ -18,7 +20,7 @@ don't install over the old app.
 ## Updates (version 1.2 and newer)
 
 The app updates itself. It reads `latest.json` from the address built into it (`-UpdateUrl`, default
-`https://github.com/manafbaba/kids-salah/releases/latest/download/latest.json`):
+`https://raw.githubusercontent.com/manafbaba/kids-salah/main/download/latest.json`, this public repository):
 
 ```
 {"versionCode":3,"versionName":"1.2","url":"salati.apk"}
@@ -40,8 +42,7 @@ To release an update:
 
 1. Raise `android:versionCode` (and `versionName`) in `android\AndroidManifest.xml`.
 2. Run `build.ps1`.
-3. Put `salati.apk` and `latest.json` at the update address. With the default address that is a new release of the
-   **public** GitHub repository `manafbaba/kids-salah`, with both files attached (GitHub's `releases/latest/download/`
-   always points at the newest release). Any other https folder works too: build with
-   `build.ps1 -UpdateUrl https://<host>/<folder>/latest.json`; apps already installed keep asking the old address
-   until they get one build with the new address.
+3. Commit `download\salati.apk` and `download\latest.json` and push. Phones find it within a few hours (GitHub may
+   keep the old `latest.json` for about 5 minutes). To use another https folder instead, build with
+   `build.ps1 -UpdateUrl https://<host>/<folder>/latest.json` and put both files there; apps already installed keep
+   asking the old address until they get one build with the new address.

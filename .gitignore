@@ -4,6 +4,7 @@
 # build output (published as release files, not committed)
 android/build/
 *.apk
+!download/salati.apk
 *.idsig
 android/latest.json
 # the family's own voice samples
