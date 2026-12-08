@@ -1,0 +1,201 @@
+package com.kids.salati;
+
+import android.Manifest;
+import android.app.Activity;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.media.MediaPlayer;
+import android.media.MediaRecorder;
+import android.os.Bundle;
+import android.speech.tts.TextToSpeech;
+import android.webkit.JavascriptInterface;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import java.io.File;
+import java.util.Locale;
+
+public class MainActivity extends Activity {
+    private WebView web;
+    private TextToSpeech tts;
+    private boolean ttsReady = false;
+    private MediaRecorder recorder;
+    private File recTemp, recTarget;
+    private MediaPlayer player;
+
+    @Override
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
+        getWindow().setStatusBarColor(Color.parseColor("#B8323F"));
+        web = new WebView(this);
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setAllowFileAccess(true);
+        web.setWebViewClient(new WebViewClient());
+        web.addJavascriptInterface(new Bridge(), "AndroidVoice");
+        setContentView(web);
+
+        tts = new TextToSpeech(this, status -> {
+            if (status == TextToSpeech.SUCCESS) {
+                int r = tts.setLanguage(new Locale("ar"));
+                ttsReady = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED;
+                tts.setSpeechRate(0.85f);
+            }
+        });
+
+        if (state != null) web.restoreState(state);
+        else web.loadUrl("file:///android_asset/index.html");
+        handleUpdate(getIntent());
+    }
+
+    /** "Check for updates" (long-press the app icon). */
+    static final String ACTION_UPDATE = "com.kids.salati.CHECK_UPDATE";
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleUpdate(intent);
+    }
+
+    private void handleUpdate(Intent intent) {
+        if (intent == null || !ACTION_UPDATE.equals(intent.getAction())) return;
+        intent.setAction(Intent.ACTION_MAIN);
+        Updater.check(this, true);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        Updater.visible = true;
+        Updater.showWaiting(this);   // an update that needs the "Update" tap
+        Updater.check(this, false);  // now and then: download a newer version in the background
+    }
+
+    private File recFile(String key) {
+        File dir = new File(getFilesDir(), "voice");
+        dir.mkdirs();
+        return new File(dir, key.replaceAll("[^a-z0-9-]", "") + ".m4a");
+    }
+
+    private void stopPlayer() {
+        if (player != null) {
+            try { player.stop(); } catch (Exception ignored) { }
+            player.release();
+            player = null;
+        }
+    }
+
+    class Bridge {
+        @JavascriptInterface
+        public void speak(String text) {
+            runOnUiThread(MainActivity.this::stopPlayer);
+            if (ttsReady) tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "salati");
+        }
+
+        @JavascriptInterface
+        public boolean available() { return ttsReady; }
+
+        @JavascriptInterface
+        public boolean has(String key) { return recFile(key).length() > 0; }
+
+        /** Returns "ok", "perm" (asked for the microphone; try again) or "err". */
+        @JavascriptInterface
+        public String startRec(String key) {
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                runOnUiThread(() -> requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 7));
+                return "perm";
+            }
+            stopRecInternal(false);
+            runOnUiThread(MainActivity.this::stopPlayer);
+            if (tts != null) tts.stop();
+            try {
+                recTarget = recFile(key);
+                recTemp = new File(recTarget.getPath() + ".tmp");
+                recorder = android.os.Build.VERSION.SDK_INT >= 31
+                        ? new MediaRecorder(MainActivity.this) : new MediaRecorder();
+                recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+                recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+                recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+                recorder.setAudioSamplingRate(44100);
+                recorder.setAudioEncodingBitRate(96000);
+                recorder.setOutputFile(recTemp.getPath());
+                recorder.prepare();
+                recorder.start();
+                return "ok";
+            } catch (Exception e) {
+                if (recorder != null) recorder.release();
+                recorder = null;
+                return "err";
+            }
+        }
+
+        @JavascriptInterface
+        public boolean stopRec() { return stopRecInternal(true); }
+
+        @JavascriptInterface
+        public void play(String key) {
+            File f = recFile(key);
+            if (tts != null) tts.stop();
+            runOnUiThread(() -> {
+                stopPlayer();
+                try {
+                    player = new MediaPlayer();
+                    player.setDataSource(f.getPath());
+                    player.prepare();
+                    player.start();
+                } catch (Exception e) {
+                    stopPlayer();
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public void del(String key) { recFile(key).delete(); }
+    }
+
+    private synchronized boolean stopRecInternal(boolean keep) {
+        if (recorder == null) return false;
+        boolean ok = true;
+        try { recorder.stop(); } catch (Exception e) { ok = false; }
+        recorder.release();
+        recorder = null;
+        if (ok && keep) {
+            recTarget.delete();
+            ok = recTemp.renameTo(recTarget);
+        } else {
+            recTemp.delete();
+        }
+        return ok && keep;
+    }
+
+    @Override
+    protected void onPause() {
+        stopRecInternal(true);
+        stopPlayer();
+        Updater.visible = false;
+        super.onPause();
+        Updater.check(this, false);  // left the app: a downloaded update can install now
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        web.saveState(out);
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (web.canGoBack()) web.goBack();
+        else super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (tts != null) tts.shutdown();
+        stopPlayer();
+        super.onDestroy();
+    }
+}
