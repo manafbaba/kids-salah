@@ -5,6 +5,8 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.location.Location;
+import android.location.LocationManager;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
 import android.os.Bundle;
@@ -15,6 +17,9 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import java.io.File;
 import java.util.Locale;
+import org.json.JSONArray;
+import org.json.JSONException;
+import org.json.JSONObject;
 
 public class MainActivity extends Activity {
     private WebView web;
@@ -46,8 +51,10 @@ public class MainActivity extends Activity {
         });
 
         if (state != null) web.restoreState(state);
-        else web.loadUrl("file:///android_asset/index.html");
+        else web.loadUrl("file:///android_asset/index.html"
+                + (ACTION_PRAYER.equals(getIntent().getAction()) ? "#salah" : ""));
         handleUpdate(getIntent());
+        Prayer.schedule(this);  // keeps the next prayer alarm set
     }
 
     /** "Check for updates" (long-press the app icon). */
@@ -60,7 +67,15 @@ public class MainActivity extends Activity {
         handleUpdate(intent);
     }
 
+    /** A prayer reminder was tapped: open the prayer steps. */
+    static final String ACTION_PRAYER = "com.kids.salati.OPEN_PRAYER";
+
     private void handleUpdate(Intent intent) {
+        if (intent != null && ACTION_PRAYER.equals(intent.getAction())) {
+            intent.setAction(Intent.ACTION_MAIN);
+            web.evaluateJavascript("location.hash='#salah'", null);
+            return;
+        }
         if (intent == null || !ACTION_UPDATE.equals(intent.getAction())) return;
         intent.setAction(Intent.ACTION_MAIN);
         Updater.check(this, true);
@@ -154,6 +169,123 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public void del(String key) { recFile(key).delete(); }
+
+        /** The installed version, shown next to the update button. */
+        @JavascriptInterface
+        public String version() { return Updater.myVersionName(MainActivity.this); }
+
+        /** The "check for updates" button: same as the app-icon shortcut (check now, download, install). */
+        @JavascriptInterface
+        public void checkUpdate() { Updater.check(MainActivity.this, true); }
+
+        /** Today's prayer times and the reminder state, for the five-prayers page. */
+        @JavascriptInterface
+        public String prayerInfo() {
+            try {
+                JSONObject o = new JSONObject();
+                JSONArray t = new JSONArray();
+                for (double m : Prayer.today(MainActivity.this)) t.put(Double.isNaN(m) ? -1 : (int) m);
+                o.put("times", t);
+                o.put("on", Prayer.on(MainActivity.this));
+                o.put("located", Prayer.located(MainActivity.this));
+                o.put("place", Prayer.DEF_PLACE);
+                o.put("notify", getSystemService(android.app.NotificationManager.class).areNotificationsEnabled());
+                return o.toString();
+            } catch (JSONException e) {
+                return "{}";
+            }
+        }
+
+        /** Turns the reminders on (asks for notifications and location first) or off. */
+        @JavascriptInterface
+        public void prayerSet(boolean on) {
+            runOnUiThread(() -> {
+                if (!on) { Prayer.setOn(MainActivity.this, false); prayerChanged(); return; }
+                askPrayerPermissions();
+            });
+        }
+
+        /** Look up where the phone is again. */
+        @JavascriptInterface
+        public void prayerLocate() { runOnUiThread(MainActivity.this::askPrayerPermissions); }
+
+        /** Shows a sample reminder now. */
+        @JavascriptInterface
+        public void prayerTest() {
+            double[] t = Prayer.today(MainActivity.this);
+            int now = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) * 60
+                    + java.util.Calendar.getInstance().get(java.util.Calendar.MINUTE);
+            int p = 4;
+            for (int i = 0; i < 5; i++) if (!Double.isNaN(t[i]) && t[i] <= now) p = i;
+            Prayer.notify(MainActivity.this, p);
+        }
+    }
+
+    private boolean prayerPending;
+
+    private void askPrayerPermissions() {
+        java.util.List<String> need = new java.util.ArrayList<>();
+        if (android.os.Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.POST_NOTIFICATIONS);
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)
+            need.add(Manifest.permission.ACCESS_COARSE_LOCATION);
+        if (need.isEmpty()) { locateThenTurnOn(); return; }
+        prayerPending = true;
+        requestPermissions(need.toArray(new String[0]), 8);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(code, perms, results);
+        if (code == 8 && prayerPending) {
+            prayerPending = false;
+            locateThenTurnOn();
+        }
+    }
+
+    /** Finds the phone's place (keeps the last one, or Riyadh, if it can't), then sets the reminders. */
+    private void locateThenTurnOn() {
+        Runnable done = () -> { Prayer.setOn(this, true); prayerChanged(); };
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            done.run();
+            return;
+        }
+        LocationManager lm = getSystemService(LocationManager.class);
+        Location best = null;
+        for (String p : lm.getProviders(true)) {
+            try {
+                Location l = lm.getLastKnownLocation(p);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            } catch (SecurityException ignored) { }
+        }
+        if (best != null && System.currentTimeMillis() - best.getTime() < 3L * 24 * 3600 * 1000) {
+            Prayer.setPlace(this, best);
+            done.run();
+            return;
+        }
+        String provider = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER
+                : lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : null;
+        final Location fallback = best;
+        if (provider == null || android.os.Build.VERSION.SDK_INT < 30) {
+            if (fallback != null) Prayer.setPlace(this, fallback);
+            done.run();
+            return;
+        }
+        try {
+            lm.getCurrentLocation(provider, null, getMainExecutor(), l -> {
+                if (l != null) Prayer.setPlace(this, l);
+                else if (fallback != null) Prayer.setPlace(this, fallback);
+                done.run();
+            });
+        } catch (SecurityException e) {
+            done.run();
+        }
+    }
+
+    /** Tells the page to redraw the prayer times. */
+    private void prayerChanged() {
+        web.evaluateJavascript("window.prayerChanged&&prayerChanged()", null);
     }
 
     private synchronized boolean stopRecInternal(boolean keep) {

@@ -9,7 +9,7 @@ public class UpdateReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context c, Intent intent) {
         String action = intent.getAction();
-        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) Updater.updated(c);
+        if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) { Updater.updated(c); Prayer.schedule(c); }
         else if (Updater.STATUS.equals(action)) Updater.status(c, intent);
     }
 }
