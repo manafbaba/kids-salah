@@ -5,8 +5,6 @@ import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
-import android.location.Location;
-import android.location.LocationManager;
 import android.media.MediaPlayer;
 import android.media.MediaRecorder;
 import android.os.Bundle;
@@ -84,9 +82,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
-        Updater.visible = true;
-        Updater.showWaiting(this);   // an update that needs the "Update" tap
-        Updater.check(this, false);  // now and then: download a newer version in the background
+        Updater.check(this, false);  // now and then: is there a newer version?
     }
 
     private File recFile(String key) {
@@ -178,6 +174,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void checkUpdate() { Updater.check(MainActivity.this, true); }
 
+        /** The newer version's name when one is out, else "". */
+        @JavascriptInterface
+        public String newVersion() { return Updater.newer(MainActivity.this); }
+
         /** Today's prayer times and the reminder state, for the five-prayers page. */
         @JavascriptInterface
         public String prayerInfo() {
@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
                 o.put("times", t);
                 o.put("on", Prayer.on(MainActivity.this));
                 o.put("located", Prayer.located(MainActivity.this));
-                o.put("place", Prayer.DEF_PLACE);
+                o.put("place", Prayer.place(MainActivity.this));
                 o.put("notify", getSystemService(android.app.NotificationManager.class).areNotificationsEnabled());
                 return o.toString();
             } catch (JSONException e) {
@@ -196,7 +196,7 @@ public class MainActivity extends Activity {
             }
         }
 
-        /** Turns the reminders on (asks for notifications and location first) or off. */
+        /** Turns the reminders on (asks for notifications first) or off. */
         @JavascriptInterface
         public void prayerSet(boolean on) {
             runOnUiThread(() -> {
@@ -205,9 +205,12 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** Look up where the phone is again. */
+        /** The city picked from the list. */
         @JavascriptInterface
-        public void prayerLocate() { runOnUiThread(MainActivity.this::askPrayerPermissions); }
+        public void prayerCity(String name, double lat, double lng) {
+            Prayer.setPlace(MainActivity.this, name, lat, lng);
+            runOnUiThread(MainActivity.this::prayerChanged);
+        }
 
         /** Shows a sample reminder now. */
         @JavascriptInterface
@@ -228,9 +231,7 @@ public class MainActivity extends Activity {
         if (android.os.Build.VERSION.SDK_INT >= 33
                 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
             need.add(Manifest.permission.POST_NOTIFICATIONS);
-        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED)
-            need.add(Manifest.permission.ACCESS_COARSE_LOCATION);
-        if (need.isEmpty()) { locateThenTurnOn(); return; }
+        if (need.isEmpty()) { turnOn(); return; }
         prayerPending = true;
         requestPermissions(need.toArray(new String[0]), 8);
     }
@@ -240,47 +241,13 @@ public class MainActivity extends Activity {
         super.onRequestPermissionsResult(code, perms, results);
         if (code == 8 && prayerPending) {
             prayerPending = false;
-            locateThenTurnOn();
+            turnOn();
         }
     }
 
-    /** Finds the phone's place (keeps the last one, or Riyadh, if it can't), then sets the reminders. */
-    private void locateThenTurnOn() {
-        Runnable done = () -> { Prayer.setOn(this, true); prayerChanged(); };
-        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-            done.run();
-            return;
-        }
-        LocationManager lm = getSystemService(LocationManager.class);
-        Location best = null;
-        for (String p : lm.getProviders(true)) {
-            try {
-                Location l = lm.getLastKnownLocation(p);
-                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
-            } catch (SecurityException ignored) { }
-        }
-        if (best != null && System.currentTimeMillis() - best.getTime() < 3L * 24 * 3600 * 1000) {
-            Prayer.setPlace(this, best);
-            done.run();
-            return;
-        }
-        String provider = lm.isProviderEnabled(LocationManager.NETWORK_PROVIDER) ? LocationManager.NETWORK_PROVIDER
-                : lm.isProviderEnabled(LocationManager.GPS_PROVIDER) ? LocationManager.GPS_PROVIDER : null;
-        final Location fallback = best;
-        if (provider == null || android.os.Build.VERSION.SDK_INT < 30) {
-            if (fallback != null) Prayer.setPlace(this, fallback);
-            done.run();
-            return;
-        }
-        try {
-            lm.getCurrentLocation(provider, null, getMainExecutor(), l -> {
-                if (l != null) Prayer.setPlace(this, l);
-                else if (fallback != null) Prayer.setPlace(this, fallback);
-                done.run();
-            });
-        } catch (SecurityException e) {
-            done.run();
-        }
+    private void turnOn() {
+        Prayer.setOn(this, true);
+        prayerChanged();
     }
 
     /** Tells the page to redraw the prayer times. */
@@ -307,9 +274,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         stopRecInternal(true);
         stopPlayer();
-        Updater.visible = false;
         super.onPause();
-        Updater.check(this, false);  // left the app: a downloaded update can install now
     }
 
     @Override

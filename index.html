@@ -64,6 +64,8 @@ section{display:none}section.on{display:block}
 .time.next{outline:5px solid var(--sun);outline-offset:3px;padding-top:48px}.time.next .nb{display:block}
 .pbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 18px}
 .pbar p{margin:0;flex:1 1 220px;color:var(--soft);font-size:16px}
+.city{font-weight:800;font-size:17px;display:flex;align-items:center;gap:8px}
+.city select{font:inherit;font-size:17px;min-height:48px;padding:6px 12px;border:2px solid var(--line);border-radius:14px;background:var(--card);color:inherit}
 .total{margin-top:20px;font-size:20px;text-align:center}
 .total b{color:var(--mat);font-size:28px}
 .game{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px}
@@ -308,33 +310,36 @@ const PT=(()=>{const r=Math.PI/180,S=x=>Math.sin(x*r),C=x=>Math.cos(x*r),fx=(a,b
   const a=tz-lng/15,mg=t[4]+a;return[t[0]+a,t[2]+a,t[3]+a,mg,mg+(ram?2:1.5)].map(h=>isNaN(h)?-1:Math.round(h*60))}})();
 const fmt=m=>{if(m<0)return"—";let h=Math.floor(m/60)%24;const mi=m%60,pm=h>=12;h=h%12||12;return AR(h)+":"+AR(String(mi).padStart(2,"0"))+(pm?" م":" ص")};
 const native=!!(AV&&AV.prayerInfo);
+/* the city is picked from a list (no location permission: see AndroidManifest.xml) */
+const CITIES=[["الرياض",24.7136,46.6753],["مكة المكرمة",21.4225,39.8262],["المدينة المنورة",24.4686,39.6142],["جدة",21.5433,39.1728],
+ ["الطائف",21.2703,40.4158],["الدمام",26.4207,50.0888],["الخبر",26.2172,50.1971],["الأحساء",25.3833,49.5867],["القطيف",26.5196,50.0115],
+ ["الجبيل",27.0174,49.6225],["بريدة",26.326,43.975],["عنيزة",26.084,43.994],["حائل",27.5114,41.7208],["تبوك",28.3838,36.555],
+ ["سكاكا",29.9697,40.2064],["عرعر",30.9753,41.0381],["حفر الباطن",28.4328,45.9708],["ينبع",24.0895,38.0618],["الباحة",20.0129,41.4677],
+ ["أبها",18.2164,42.5053],["خميس مشيط",18.3,42.7333],["جازان",16.8892,42.5511],["نجران",17.4917,44.1322]];
 let pNote="";
 function drawTimes(){
  let info;
  if(native){try{info=JSON.parse(AV.prayerInfo())}catch(e){info={times:[]}}}
- else{const pl=store.place;info={times:PT(new Date(),pl?pl[0]:24.7136,pl?pl[1]:46.6753),located:!!pl}}
+ else{const c=CITIES.find(x=>x[0]===store.city)||CITIES[0];info={times:PT(new Date(),c[1],c[2]),place:c[0]}}
  const now=new Date(),nm=now.getHours()*60+now.getMinutes();let nx=info.times.findIndex(m=>m>nm);if(nx<0)nx=0;
  [...document.getElementById("timeCards").children].forEach((c,j)=>{c.querySelector(".pt").textContent=fmt(info.times[j]??-1);c.classList.toggle("next",j===nx)});
- const where=info.located?"الأوقات حسب موقعك.":"الأوقات حسب توقيت الرياض.";
+ const place=info.place||"";
+ const sel=`<label class="city">مدينتي: <select id="pCity">${CITIES.some(c=>c[0]===place)?"":`<option value="">${place?place.replace(/[<>&"]/g,""):"موقعي السابق"}</option>`}`+
+  CITIES.map(c=>`<option${c[0]===place?" selected":""}>${c[0]}</option>`).join("")+`</select></label>`;
  const pbar=document.getElementById("pbar");
  if(native){
   const warn=info.on&&!info.notify?" الإشعارات مغلقة لهذا التطبيق، افتحها من إعدادات الجوال.":"";
-  pbar.innerHTML=`<button class="btn ${info.on?"alt":"sun"}" id="pOn">${info.on?"التنبيه يعمل، أوقفه":"نبّهني عند كل صلاة"}</button>`+
+  pbar.innerHTML=sel+`<button class="btn ${info.on?"alt":"sun"}" id="pOn">${info.on?"التنبيه يعمل، أوقفه":"نبّهني عند كل صلاة"}</button>`+
    (info.on?'<button class="btn alt" id="pTest">جرّب التنبيه</button>':"")+
-   (info.on&&!info.located?'<button class="btn alt" id="pLoc">استخدم موقعي</button>':"")+
-   `<p>${pNote||(info.on?"سيصلك تنبيه عند دخول وقت كل صلاة، حتى لو كان التطبيق مغلقًا. ":"")+where+warn}</p>`;
+   `<p>${pNote||(info.on?"سيصلك تنبيه عند دخول وقت كل صلاة، حتى لو كان التطبيق مغلقًا.":"اختر مدينتك ليصلك تنبيه عند دخول وقت كل صلاة.")+warn}</p>`;
   pNote="";
-  document.getElementById("pOn").onclick=()=>{pNote=info.on?"":"لحظة… نحدد موقعك";AV.prayerSet(!info.on);if(pNote)drawTimes()};
+  document.getElementById("pOn").onclick=()=>AV.prayerSet(!info.on);
   const tb=document.getElementById("pTest");if(tb)tb.onclick=()=>AV.prayerTest();
-  const lb=document.getElementById("pLoc");if(lb)lb.onclick=()=>{pNote="لحظة… نحدد موقعك";drawTimes();AV.prayerLocate()};
  }else{
-  pbar.innerHTML=(navigator.geolocation?`<button class="btn alt" id="pLoc">${info.located?"حدّث موقعي":"استخدم موقعي"}</button>`:"")+
-   `<p>${pNote||where+" التنبيه عند كل صلاة متوفّر في تطبيق الجوال."}</p>`;
-  pNote="";
-  const lb=document.getElementById("pLoc");if(lb)lb.onclick=()=>{pNote="لحظة… نحدد موقعك";drawTimes();
-   navigator.geolocation.getCurrentPosition(p=>{store.place=[+p.coords.latitude.toFixed(3),+p.coords.longitude.toFixed(3)];save();drawTimes()},
-    ()=>{pNote="لم نستطع معرفة موقعك، فالأوقات حسب توقيت الرياض.";drawTimes()},{timeout:15000,maximumAge:3600000})};
+  pbar.innerHTML=sel+`<p>التنبيه عند كل صلاة متوفّر في تطبيق الجوال.</p>`;
  }
+ document.getElementById("pCity").onchange=e=>{const c=CITIES.find(x=>x[0]===e.target.value);if(!c)return;
+  if(native)AV.prayerCity(c[0],c[1],c[2]);else{store.city=c[0];save();drawTimes()}};
 }
 window.prayerChanged=drawTimes;
 drawTimes();setInterval(drawTimes,60000);
@@ -362,11 +367,14 @@ function route(){
  document.querySelectorAll("nav a").forEach(a=>{if(a.hash==="#"+v)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
 }
 addEventListener("hashchange",route);route();
-/* ---------- app updates (Android): the app also checks by itself every few hours ---------- */
+/* ---------- app updates (Android): the app checks by itself every few hours; the browser downloads, Android installs ---------- */
 if(AV&&AV.checkUpdate){
  const u=document.getElementById("upd"),b=document.getElementById("updBtn");u.hidden=false;
+ const label=()=>{let n="";try{n=AV.newVersion?AV.newVersion():""}catch(e){}
+  b.textContent=n?"نزّل الإصدار الجديد "+AR(n):"تحقق من التحديثات";b.classList.toggle("sun",!!n);b.classList.toggle("alt",!n)};
  try{document.getElementById("ver").textContent="الإصدار "+AR(AV.version())}catch(e){}
- b.onclick=()=>{AV.checkUpdate();b.disabled=true;b.textContent="جارٍ التحقق…";setTimeout(()=>{b.disabled=false;b.textContent="تحقق من التحديثات"},8000)};
+ label();setTimeout(label,5000);
+ b.onclick=()=>{AV.checkUpdate();b.disabled=true;b.textContent="جارٍ التحقق…";setTimeout(()=>{b.disabled=false;label()},6000)};
 }
 Promise.all([VOICE.ready,probeBundled()]).then(()=>refreshers.forEach(f=>f()));
 }

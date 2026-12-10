@@ -8,7 +8,6 @@ import android.app.PendingIntent;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.location.Location;
 import android.os.Build;
 import android.util.Log;
 import java.util.Calendar;
@@ -16,7 +15,7 @@ import java.util.TimeZone;
 
 /**
  * Prayer times (Umm al-Qura: Fajr 18.5°, Isha 90 min after Maghrib, 120 in Ramadan; Asr: shadow = 1)
- * for the phone's place, and one alarm at a time for the next prayer: when it rings, a notification
+ * for the city picked from a list, and one alarm at a time for the next prayer: when it rings, a notification
  * is shown and the alarm after it is set. The same formulas are in index.html for the web page.
  */
 final class Prayer {
@@ -40,9 +39,14 @@ final class Prayer {
 
     static double lng(Context c) { return Double.longBitsToDouble(prefs(c).getLong("lng", Double.doubleToLongBits(DEF_LNG))); }
 
-    static void setPlace(Context c, Location l) {
-        prefs(c).edit().putLong("lat", Double.doubleToLongBits(l.getLatitude()))
-                .putLong("lng", Double.doubleToLongBits(l.getLongitude())).apply();
+    /** The city's name as picked on the five-prayers page ("" when unknown). */
+    static String place(Context c) { return prefs(c).getString("place", located(c) ? "" : DEF_PLACE); }
+
+    /** The city picked from the list on the five-prayers page; sets the next alarm again. */
+    static void setPlace(Context c, String name, double lat, double lng) {
+        prefs(c).edit().putLong("lat", Double.doubleToLongBits(lat)).putLong("lng", Double.doubleToLongBits(lng))
+                .putString("place", name).apply();
+        schedule(c);
     }
 
     static void setOn(Context c, boolean on) {
