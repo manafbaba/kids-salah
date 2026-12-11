@@ -14,8 +14,9 @@ import java.util.Calendar;
 import java.util.TimeZone;
 
 /**
- * Prayer times (Umm al-Qura: Fajr 18.5°, Isha 90 min after Maghrib, 120 in Ramadan; Asr: shadow = 1)
- * for the city picked from a list, and one alarm at a time for the next prayer: when it rings, a notification
+ * Prayer times for the city picked from a list or the phone's location: Umm al-Qura in Saudi Arabia
+ * (Fajr 18.5°, Isha 90 min after Maghrib, 120 in Ramadan), Muslim World League elsewhere, e.g. Lebanon
+ * (Fajr 18°, Isha 17°); Asr: shadow = 1. One alarm at a time for the next prayer: when it rings, a notification
  * is shown and the alarm after it is set. The same formulas are in index.html for the web page.
  */
 final class Prayer {
@@ -42,10 +43,13 @@ final class Prayer {
     /** The city's name as picked on the five-prayers page ("" when unknown). */
     static String place(Context c) { return prefs(c).getString("place", located(c) ? "" : DEF_PLACE); }
 
-    /** The city picked from the list on the five-prayers page; sets the next alarm again. */
-    static void setPlace(Context c, String name, double lat, double lng) {
+    /** "uq" (Umm al-Qura) or "mwl" (Muslim World League). */
+    static String method(Context c) { return prefs(c).getString("method", "uq"); }
+
+    /** The city picked from the list on the five-prayers page, or the phone's location; sets the next alarm again. */
+    static void setPlace(Context c, String name, double lat, double lng, String method) {
         prefs(c).edit().putLong("lat", Double.doubleToLongBits(lat)).putLong("lng", Double.doubleToLongBits(lng))
-                .putString("place", name).apply();
+                .putString("place", name).putString("method", "mwl".equals(method) ? "mwl" : "uq").apply();
         schedule(c);
     }
 
@@ -57,32 +61,34 @@ final class Prayer {
     // ---------------------------------------------------------------- the times
 
     /** Minutes after local midnight for fajr, sunrise, dhuhr, asr, maghrib, isha on that day (NaN where there is none). */
-    static double[] minutes(Calendar day, double lat, double lng) {
+    static double[] minutes(Calendar day, double lat, double lng, boolean mwl) {
         int y = day.get(Calendar.YEAR), m = day.get(Calendar.MONTH) + 1, d = day.get(Calendar.DAY_OF_MONTH);
         Calendar noon = (Calendar) day.clone();
         noon.set(Calendar.HOUR_OF_DAY, 12);
         noon.set(Calendar.MINUTE, 0);
         double tz = TimeZone.getDefault().getOffset(noon.getTimeInMillis()) / 3600000.0;
-        double[] h = hours(y, m, d, lat, lng, tz, ramadan(noon));
+        double[] h = hours(y, m, d, lat, lng, tz, !mwl && ramadan(noon), mwl);
         double[] out = new double[h.length];
         for (int i = 0; i < h.length; i++) out[i] = Double.isNaN(h[i]) ? Double.NaN : Math.round(h[i] * 60);
         return out;
     }
 
-    static double[] hours(int y, int m, int d, double lat, double lng, double tz, boolean ramadan) {
+    static double[] hours(int y, int m, int d, double lat, double lng, double tz, boolean ramadan, boolean mwl) {
         double jd = julian(y, m, d) - lng / (15 * 24);
-        double[] t = {5, 6, 12, 13, 18};
+        double[] t = {5, 6, 12, 13, 18, 19.5};
         for (int k = 0; k < 2; k++) {
             t = new double[]{
-                    sunAngle(jd, lat, 18.5, t[0] / 24, true),
+                    sunAngle(jd, lat, mwl ? 18 : 18.5, t[0] / 24, true),
                     sunAngle(jd, lat, 0.833, t[1] / 24, true),
                     midDay(jd, t[2] / 24),
                     asr(jd, lat, t[3] / 24),
-                    sunAngle(jd, lat, 0.833, t[4] / 24, false)};
+                    sunAngle(jd, lat, 0.833, t[4] / 24, false),
+                    sunAngle(jd, lat, 17, t[5] / 24, false)};
         }
         double adj = tz - lng / 15;
         double maghrib = t[4] + adj;
-        return new double[]{t[0] + adj, t[1] + adj, t[2] + adj, t[3] + adj, maghrib, maghrib + (ramadan ? 2.0 : 1.5)};
+        return new double[]{t[0] + adj, t[1] + adj, t[2] + adj, t[3] + adj, maghrib,
+                mwl ? t[5] + adj : maghrib + (ramadan ? 2.0 : 1.5)};
     }
 
     private static double julian(int y, int m, int d) {
@@ -132,7 +138,7 @@ final class Prayer {
 
     /** Today's five prayers as minutes after midnight (sunrise left out). */
     static double[] today(Context c) {
-        double[] m = minutes(Calendar.getInstance(), lat(c), lng(c));
+        double[] m = minutes(Calendar.getInstance(), lat(c), lng(c), "mwl".equals(method(c)));
         return new double[]{m[0], m[2], m[3], m[4], m[5]};
     }
 
@@ -158,7 +164,7 @@ final class Prayer {
             cal.set(Calendar.MINUTE, 0);
             cal.set(Calendar.SECOND, 0);
             cal.set(Calendar.MILLISECOND, 0);
-            double[] m = minutes(cal, lat(c), lng(c));
+            double[] m = minutes(cal, lat(c), lng(c), "mwl".equals(method(c)));
             double[] five = {m[0], m[2], m[3], m[4], m[5]};
             for (int p = 0; p < 5; p++) {
                 if (Double.isNaN(five[p])) continue;

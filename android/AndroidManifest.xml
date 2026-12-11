@@ -1,15 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.kids.salati"
-    android:versionCode="6"
-    android:versionName="1.5">
+    android:versionCode="7"
+    android:versionName="1.6">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="34" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- No REQUEST_INSTALL_PACKAGES: with it, the microphone and the prayer reminders, Play Protect blocks the app as harmful.
          Updates are downloaded in the browser and installed by Android (see Updater). -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- prayer-time reminders: an alarm on time, and again after a restart. The city is picked from a list (no location). -->
+    <!-- "my location" on the five-prayers page: approximate only, asked when the button is pressed. -->
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <!-- prayer-time reminders: an alarm on time, and again after a restart. -->
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />

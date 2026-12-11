@@ -339,36 +339,44 @@ const TI={dawn:'<path d="M4 44 h56" stroke="#fff" stroke-width="4"/><path d="M14
  set:'<path d="M10 46 a22 22 0 0 1 44 0z" fill="#fff"/><path d="M2 50 h60" stroke="#fff" stroke-width="4"/>',
  moon:'<path d="M42 8 a24 24 0 1 0 14 40 a20 20 0 1 1 -14 -40z" fill="#fff"/>'};
 document.getElementById("timeCards").innerHTML=TIMES.map(t=>`<div class="time" style="background:${t.c}"><span class="nb">الصلاة القادمة</span><h3>${t.n}</h3><div class="r">${t.r}</div><small>ركعات · ${t.w}</small><div class="pt"></div><svg viewBox="0 0 64 64">${TI[t.ic]}</svg></div>`).join("").replace(/>٢<\/div><small>ركعات/,">٢</div><small>ركعتان");
-/* today's prayer times (Umm al-Qura: Fajr 18.5°, Isha 90 min after Maghrib, 120 in Ramadan; Asr shadow = 1).
+/* today's prayer times. Saudi Arabia: Umm al-Qura (Fajr 18.5°, Isha 90 min after Maghrib, 120 in Ramadan);
+   elsewhere, e.g. Lebanon: Muslim World League (Fajr 18°, Isha 17°). Asr shadow = 1.
    The Android app works them out in Prayer.java (same formulas) and rings a reminder at each one. */
 const PT=(()=>{const r=Math.PI/180,S=x=>Math.sin(x*r),C=x=>Math.cos(x*r),fx=(a,b)=>{a-=b*Math.floor(a/b);return a<0?a+b:a};
  const jul=(y,m,d)=>{if(m<=2){y--;m+=12}const A=Math.floor(y/100),B=2-A+Math.floor(A/4);return Math.floor(365.25*(y+4716))+Math.floor(30.6001*(m+1))+d+B-1524.5};
  const sun=jd=>{const n=jd-2451545,g=fx(357.529+.98560028*n,360),q=fx(280.459+.98564736*n,360),L=fx(q+1.915*S(g)+.02*S(2*g),360),e=23.439-3.6e-7*n,
   ra=fx(Math.atan2(C(e)*S(L),C(L))/r/15,24);return[Math.asin(S(e)*S(L))/r,q/15-ra]};
- return(date,lat,lng)=>{const y=date.getFullYear(),m=date.getMonth()+1,d=date.getDate(),noon=new Date(y,m-1,d,12),tz=-noon.getTimezoneOffset()/60,jd=jul(y,m,d)-lng/360;
+ return(date,lat,lng,mwl)=>{const y=date.getFullYear(),m=date.getMonth()+1,d=date.getDate(),noon=new Date(y,m-1,d,12),tz=-noon.getTimezoneOffset()/60,jd=jul(y,m,d)-lng/360;
   const mid=t=>fx(12-sun(jd+t)[1],24),ang=(a,t,b)=>{const de=sun(jd+t)[0],v=Math.acos((-S(a)-S(de)*S(lat))/(C(de)*C(lat)))/r/15;return mid(t)+(b?-v:v)},
    asr=t=>{const de=sun(jd+t)[0];return ang(-Math.atan(1/(1+Math.tan(Math.abs(lat-de)*r)))/r,t,false)};
-  let t=[5,6,12,13,18];for(let k=0;k<2;k++)t=[ang(18.5,t[0]/24,true),ang(.833,t[1]/24,true),mid(t[2]/24),asr(t[3]/24),ang(.833,t[4]/24,false)];
-  let ram=false;try{ram=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura",{month:"numeric"}).format(noon)==="9"}catch(e){}
-  const a=tz-lng/15,mg=t[4]+a;return[t[0]+a,t[2]+a,t[3]+a,mg,mg+(ram?2:1.5)].map(h=>isNaN(h)?-1:Math.round(h*60))}})();
+  let t=[5,6,12,13,18,19.5];for(let k=0;k<2;k++)t=[ang(mwl?18:18.5,t[0]/24,true),ang(.833,t[1]/24,true),mid(t[2]/24),asr(t[3]/24),ang(.833,t[4]/24,false),ang(17,t[5]/24,false)];
+  let ram=false;if(!mwl)try{ram=new Intl.DateTimeFormat("en-u-ca-islamic-umalqura",{month:"numeric"}).format(noon)==="9"}catch(e){}
+  const a=tz-lng/15,mg=t[4]+a;return[t[0]+a,t[2]+a,t[3]+a,mg,mwl?t[5]+a:mg+(ram?2:1.5)].map(h=>isNaN(h)?-1:Math.round(h*60))}})();
 const fmt=m=>{if(m<0)return"—";let h=Math.floor(m/60)%24;const mi=m%60,pm=h>=12;h=h%12||12;return AR(h)+":"+AR(String(mi).padStart(2,"0"))+(pm?" م":" ص")};
 const native=!!(AV&&AV.prayerInfo);
-/* the city is picked from a list (no location permission: see AndroidManifest.xml) */
-const CITIES=[["الرياض",24.7136,46.6753],["مكة المكرمة",21.4225,39.8262],["المدينة المنورة",24.4686,39.6142],["جدة",21.5433,39.1728],
+/* the city is picked from a list, or found from the phone's approximate location ("حدّد موقعي") */
+const SA=[["الرياض",24.7136,46.6753],["مكة المكرمة",21.4225,39.8262],["المدينة المنورة",24.4686,39.6142],["جدة",21.5433,39.1728],
  ["الطائف",21.2703,40.4158],["الدمام",26.4207,50.0888],["الخبر",26.2172,50.1971],["الأحساء",25.3833,49.5867],["القطيف",26.5196,50.0115],
  ["الجبيل",27.0174,49.6225],["بريدة",26.326,43.975],["عنيزة",26.084,43.994],["حائل",27.5114,41.7208],["تبوك",28.3838,36.555],
  ["سكاكا",29.9697,40.2064],["عرعر",30.9753,41.0381],["حفر الباطن",28.4328,45.9708],["ينبع",24.0895,38.0618],["الباحة",20.0129,41.4677],
  ["أبها",18.2164,42.5053],["خميس مشيط",18.3,42.7333],["جازان",16.8892,42.5511],["نجران",17.4917,44.1322]];
-let pNote="";
+const LB=[["بيروت",33.8938,35.5018],["طرابلس",34.4367,35.8497],["صيدا",33.5571,35.3729],["صور",33.2705,35.2038],
+ ["النبطية",33.3772,35.4836],["زحلة",33.8463,35.902],["بعلبك",34.0047,36.211],["جونية",33.9808,35.6178],["جبيل",34.123,35.6519],
+ ["عاليه",33.8061,35.5975],["حلبا (عكار)",34.5428,36.0797],["الهرمل",34.3943,36.3846],["بنت جبيل",33.1197,35.4331],["شتورة",33.8217,35.8569]];
+const CITIES=[...SA.map(c=>[...c,"uq"]),...LB.map(c=>[...c,"mwl"])];
+/* nearest listed city: its country's method, and its name for "near …" */
+const nearest=(lat,lng)=>CITIES.reduce((b,c)=>{const d=(c[1]-lat)**2+((c[2]-lng)*Math.cos(lat*Math.PI/180))**2;return d<b[1]?[c,d]:b},[null,1e9])[0];
+let pNote="",locBusy=false;
 function drawTimes(){
  let info;
  if(native){try{info=JSON.parse(AV.prayerInfo())}catch(e){info={times:[]}}}
- else{const c=CITIES.find(x=>x[0]===store.city)||CITIES[0];info={times:PT(new Date(),c[1],c[2]),place:c[0]}}
+ else{const c=store.loc&&store.city===store.loc[0]?store.loc:CITIES.find(x=>x[0]===store.city)||CITIES[0];info={times:PT(new Date(),c[1],c[2],c[3]==="mwl"),place:c[0]}}
  const now=new Date(),nm=now.getHours()*60+now.getMinutes();let nx=info.times.findIndex(m=>m>nm);if(nx<0)nx=0;
  [...document.getElementById("timeCards").children].forEach((c,j)=>{c.querySelector(".pt").textContent=fmt(info.times[j]??-1);c.classList.toggle("next",j===nx)});
  const place=info.place||"";
  const sel=`<label class="city">مدينتي: <select id="pCity">${CITIES.some(c=>c[0]===place)?"":`<option value="">${place?place.replace(/[<>&"]/g,""):"موقعي السابق"}</option>`}`+
-  CITIES.map(c=>`<option${c[0]===place?" selected":""}>${c[0]}</option>`).join("")+`</select></label>`;
+  [["السعودية","uq"],["لبنان","mwl"]].map(([g,m])=>`<optgroup label="${g}">`+CITIES.filter(c=>c[3]===m).map(c=>`<option${c[0]===place?" selected":""}>${c[0]}</option>`).join("")+`</optgroup>`).join("")+
+  `</select></label><button class="btn alt" id="pLoc"${locBusy?" disabled":""}>${locBusy?"جارٍ تحديد موقعك…":"حدّد موقعي"}</button>`;
  const pbar=document.getElementById("pbar");
  if(native){
   const warn=info.on&&!info.notify?" الإشعارات مغلقة لهذا التطبيق، افتحها من إعدادات الجوال.":"";
@@ -379,11 +387,20 @@ function drawTimes(){
   document.getElementById("pOn").onclick=()=>AV.prayerSet(!info.on);
   const tb=document.getElementById("pTest");if(tb)tb.onclick=()=>AV.prayerTest();
  }else{
-  pbar.innerHTML=sel+`<p>التنبيه عند كل صلاة متوفّر في تطبيق الجوال.</p>`;
+  pbar.innerHTML=sel+`<p>${pNote||"التنبيه عند كل صلاة متوفّر في تطبيق الجوال."}</p>`;pNote="";
  }
+ document.getElementById("pLoc").onclick=()=>{if(locBusy)return;locBusy=true;drawTimes();
+  if(native&&AV.prayerLocate)AV.prayerLocate();
+  else if(navigator.geolocation)navigator.geolocation.getCurrentPosition(p=>gotLocation(p.coords.latitude,p.coords.longitude),()=>gotLocation(null,"denied"),{timeout:20000,maximumAge:3600000});
+  else gotLocation(null,"none")};
  document.getElementById("pCity").onchange=e=>{const c=CITIES.find(x=>x[0]===e.target.value);if(!c)return;
-  if(native)AV.prayerCity(c[0],c[1],c[2]);else{store.city=c[0];save();drawTimes()}};
+  if(native)AV.prayerCity(c[0],c[1],c[2],c[3]);else{store.city=c[0];save();drawTimes()}};
 }
+window.gotLocation=(lat,lng)=>{locBusy=false;const why=lat==null?lng:"";
+ if(lat==null){pNote=why==="off"?"خدمة الموقع مغلقة في الجوال. افتحها ثم اضغط «حدّد موقعي» مرة أخرى، أو اختر مدينتك من القائمة.":
+  why==="denied"?"لم يُسمح بمعرفة الموقع. اختر مدينتك من القائمة، أو اسمح بالموقع ثم حاول مرة أخرى.":"تعذّر تحديد موقعك الآن. اختر مدينتك من القائمة.";drawTimes();return}
+ const n=nearest(lat,lng),name="موقعي (قرب "+n[0]+")";pNote="حدّدنا موقعك: قرب "+n[0]+". الأوقات محسوبة لموقعك.";
+ if(native)AV.prayerCity(name,lat,lng,n[3]);else{store.loc=[name,lat,lng,n[3]];store.city=name;save();drawTimes()}};
 window.prayerChanged=drawTimes;
 drawTimes();setInterval(drawTimes,60000);
 /* ---------- ordering game ---------- */

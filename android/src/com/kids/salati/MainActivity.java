@@ -206,12 +206,16 @@ public class MainActivity extends Activity {
             });
         }
 
-        /** The city picked from the list. */
+        /** The city picked from the list, or the phone's location; method: "uq" or "mwl". */
         @JavascriptInterface
-        public void prayerCity(String name, double lat, double lng) {
-            Prayer.setPlace(MainActivity.this, name, lat, lng);
+        public void prayerCity(String name, double lat, double lng, String method) {
+            Prayer.setPlace(MainActivity.this, name, lat, lng, method);
             runOnUiThread(MainActivity.this::prayerChanged);
         }
+
+        /** "My location": asks for the approximate location, then answers with window.gotLocation(lat, lng) or gotLocation(null, why). */
+        @JavascriptInterface
+        public void prayerLocate() { runOnUiThread(MainActivity.this::locate); }
 
         /** Shows a sample reminder now. */
         @JavascriptInterface
@@ -240,6 +244,11 @@ public class MainActivity extends Activity {
     @Override
     public void onRequestPermissionsResult(int code, String[] perms, int[] results) {
         super.onRequestPermissionsResult(code, perms, results);
+        if (code == 9) {
+            if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) locate();
+            else located(null, "denied");
+            return;
+        }
         if (code == 8 && prayerPending) {
             prayerPending = false;
             turnOn();
@@ -249,6 +258,46 @@ public class MainActivity extends Activity {
     private void turnOn() {
         Prayer.setOn(this, true);
         prayerChanged();
+    }
+
+    // ---------------------------------------------------------------- "my location" (approximate is enough for prayer times)
+
+    private void locate() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, 9);
+            return;
+        }
+        android.location.LocationManager lm = getSystemService(android.location.LocationManager.class);
+        try {
+            if (android.os.Build.VERSION.SDK_INT >= 28 && !lm.isLocationEnabled()) { located(null, "off"); return; }
+            android.location.Location best = null;
+            for (String pr : lm.getProviders(true)) {
+                android.location.Location l = lm.getLastKnownLocation(pr);
+                if (l != null && (best == null || l.getTime() > best.getTime())) best = l;
+            }
+            if (best != null && System.currentTimeMillis() - best.getTime() < 6 * 3600000L) { located(best, null); return; }
+            String pr = lm.isProviderEnabled(android.location.LocationManager.NETWORK_PROVIDER)
+                    ? android.location.LocationManager.NETWORK_PROVIDER : android.location.LocationManager.GPS_PROVIDER;
+            final android.location.Location old = best;
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                lm.getCurrentLocation(pr, null, getMainExecutor(), l -> located(l != null ? l : old, l != null || old != null ? null : "none"));
+            } else {
+                lm.requestSingleUpdate(pr, new android.location.LocationListener() {
+                    @Override public void onLocationChanged(android.location.Location l) { located(l, null); }
+                    @Override public void onStatusChanged(String p, int s, Bundle b) { }
+                    @Override public void onProviderEnabled(String p) { }
+                    @Override public void onProviderDisabled(String p) { }
+                }, getMainLooper());
+            }
+        } catch (RuntimeException e) {
+            located(null, "none");
+        }
+    }
+
+    private void located(android.location.Location l, String why) {
+        String js = l != null ? "window.gotLocation&&gotLocation(" + l.getLatitude() + "," + l.getLongitude() + ")"
+                : "window.gotLocation&&gotLocation(null,'" + why + "')";
+        web.evaluateJavascript(js, null);
     }
 
     /** Tells the page to redraw the prayer times. */
